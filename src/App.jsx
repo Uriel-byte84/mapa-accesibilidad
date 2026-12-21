@@ -48,11 +48,14 @@ export default function App() {
   const [nuevoPunto, setNuevoPunto] = useState(null);
   const [form, setForm] = useState({ nombre: "", categoria: "Motriz", direccion: "", tags: "", detalles: "" });
   const [ubicacionUsuario, setUbicacionUsuario] = useState(null);
+  const [infoRuta, setInfoRuta] = useState(null);
+  const [cargandoRuta, setCargandoRuta] = useState(false);
 
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markersLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
+  const routeLayerRef = useRef(null);
 
   useEffect(() => { localStorage.setItem("mdp_accesibilidad_v3", JSON.stringify(lugares)); }, [lugares]);
 
@@ -102,13 +105,72 @@ export default function App() {
     if (!map || !ubicacionUsuario) return;
     if (userMarkerRef.current) userMarkerRef.current.remove();
     userMarkerRef.current = L.marker([ubicacionUsuario.lat, ubicacionUsuario.lng], { icon: crearPinUsuario() }).addTo(map);
-    map.setView([ubicacionUsuario.lat, ubicacionUsuario.lng], 15);
   }, [ubicacionUsuario]);
+
+  const limpiarRuta = () => {
+    if (routeLayerRef.current) {
+      routeLayerRef.current.remove();
+      routeLayerRef.current = null;
+    }
+    setInfoRuta(null);
+  };
+
+  const dibujarRutaHasta = async (origen, destino) => {
+    const map = mapRef.current;
+    if (!map) return;
+    setCargandoRuta(true);
+    try {
+      const url = `https://router.project-osrm.org/route/v1/foot/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!data.routes?.length) throw new Error("Sin ruta");
+
+      const ruta = data.routes[0];
+      limpiarRuta();
+      routeLayerRef.current = L.geoJSON(ruta.geometry, {
+        style: { color: "#38bdf8", weight: 5, opacity: 0.9 },
+      }).addTo(map);
+
+      map.fitBounds(routeLayerRef.current.getBounds(), { padding: [50, 140] });
+      const km = (ruta.distance / 1000).toFixed(1);
+      const min = Math.max(1, Math.round(ruta.duration / 60));
+      setInfoRuta({ destinoId: destino.id, km, min });
+    } catch {
+      alert("No se pudo calcular la ruta en este momento.");
+    } finally {
+      setCargandoRuta(false);
+    }
+  };
+
+  const trazarRutaInterna = (destino) => {
+    if (ubicacionUsuario) {
+      dibujarRutaHasta(ubicacionUsuario, destino);
+      return;
+    }
+    if (!navigator.geolocation) return alert("Tu navegador no soporta GPS.");
+    setCargandoRuta(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const origen = { lat: p.coords.latitude, lng: p.coords.longitude };
+        setUbicacionUsuario(origen);
+        dibujarRutaHasta(origen, destino);
+      },
+      () => {
+        setCargandoRuta(false);
+        alert("Activá el GPS y otorgá permiso de ubicación para trazar la ruta.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const irAMiUbicacion = () => {
     if (!navigator.geolocation) return alert("Tu navegador no soporta GPS.");
     navigator.geolocation.getCurrentPosition(
-      (p) => setUbicacionUsuario({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      (p) => {
+        const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        setUbicacionUsuario(pos);
+        mapRef.current?.setView([pos.lat, pos.lng], 15);
+      },
       () => alert("Activá el GPS y otorgá permiso de ubicación."),
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -168,9 +230,22 @@ export default function App() {
             </div>
           )}
           <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "10px", lineHeight: 1.4 }}>{seleccionado.detalles}</p>
-          <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}`} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", color: "#38bdf8", fontSize: "13px", fontWeight: 700, textDecoration: "none" }}>
-            Cómo llegar a Google Maps →
-          </a>
+
+          {infoRuta?.destinoId === seleccionado.id && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px", borderRadius: "8px", background: "#1e293b", marginBottom: "10px", fontSize: "13px", color: "#38bdf8", fontWeight: 600 }}>
+              <span>A pie: {infoRuta.km} km (~{infoRuta.min} min)</span>
+              <button onClick={limpiarRuta} style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: "12px", cursor: "pointer" }}>Quitar ruta</button>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <button onClick={() => trazarRutaInterna(seleccionado)} disabled={cargandoRuta} style={{ padding: "8px 12px", borderRadius: "8px", border: "none", background: "#0ea5e9", color: "#0f172a", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>
+              {cargandoRuta ? "Calculando..." : "Cómo llegar en este mapa"}
+            </button>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: "#94a3b8", fontSize: "12px", textDecoration: "underline" }}>
+              Abrir en Google Maps
+            </a>
+          </div>
         </div>
       )}
 
