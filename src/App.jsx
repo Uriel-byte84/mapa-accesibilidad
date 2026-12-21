@@ -33,6 +33,7 @@ function crearPinUsuario() {
     iconAnchor: [9, 9],
   });
 }
+
 export default function App() {
   const [lugares, setLugares] = useState(() => {
     try {
@@ -103,73 +104,97 @@ export default function App() {
     userMarkerRef.current = L.marker([ubicacionUsuario.lat, ubicacionUsuario.lng], { icon: crearPinUsuario() }).addTo(map);
     map.setView([ubicacionUsuario.lat, ubicacionUsuario.lng], 15);
   }, [ubicacionUsuario]);
-export default function App() {
-  const [lugares, setLugares] = useState(() => {
-    try {
-      const g = localStorage.getItem("mdp_accesibilidad_v3");
-      return g ? JSON.parse(g) : LUGARES_INICIALES;
-    } catch { return LUGARES_INICIALES; }
-  });
-  const [categoriaActiva, setCategoriaActiva] = useState("Todas");
-  const [busqueda, setBusqueda] = useState("");
-  const [seleccionado, setSeleccionado] = useState(LUGARES_INICIALES[1]);
-  const [modoAgregar, setModoAgregar] = useState(false);
-  const [nuevoPunto, setNuevoPunto] = useState(null);
-  const [form, setForm] = useState({ nombre: "", categoria: "Motriz", direccion: "", tags: "", detalles: "" });
-  const [ubicacionUsuario, setUbicacionUsuario] = useState(null);
 
-  const mapContainerRef = useRef(null);
-  const mapRef = useRef(null);
-  const markersLayerRef = useRef(null);
-  const userMarkerRef = useRef(null);
+  const irAMiUbicacion = () => {
+    if (!navigator.geolocation) return alert("Tu navegador no soporta GPS.");
+    navigator.geolocation.getCurrentPosition(
+      (p) => setUbicacionUsuario({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => alert("Activá el GPS y otorgá permiso de ubicación."),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
-  useEffect(() => { localStorage.setItem("mdp_accesibilidad_v3", JSON.stringify(lugares)); }, [lugares]);
+  const guardarLugar = (e) => {
+    e.preventDefault();
+    if (!nuevoPunto || !form.nombre.trim()) return;
+    const tagsArray = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
+    const creado = { id: Date.now(), nombre: form.nombre.trim(), categoria: form.categoria, direccion: form.direccion.trim() || "Mar del Plata", lat: nuevoPunto.lat, lng: nuevoPunto.lng, tags: tagsArray.length ? tagsArray : [form.categoria], detalles: form.detalles.trim() || "Acceso reportado por la comunidad." };
+    setLugares((prev) => [creado, ...prev]);
+    setSeleccionado(creado);
+    setForm({ nombre: "", categoria: "Motriz", direccion: "", tags: "", detalles: "" });
+    setNuevoPunto(null);
+    setModoAgregar(false);
+  };
 
-  const lugaresFiltrados = useMemo(() => lugares.filter((l) => {
-    const okCat = categoriaActiva === "Todas" || l.categoria === categoriaActiva;
-    const txt = `${l.nombre} ${l.direccion} ${l.detalles} ${(l.tags || []).join(" ")} ${l.categoria}`.toLowerCase();
-    return okCat && txt.includes(busqueda.trim().toLowerCase());
-  }), [lugares, categoriaActiva, busqueda]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", width: "100vw", height: "100dvh", background: "#0f172a", color: "#f8fafc", position: "relative" }}>
+      <header style={{ padding: "12px 16px", background: "#0f172a", borderBottom: "1px solid #1e293b", zIndex: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+          <h1 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#f8fafc" }}>Accesibilidad para Todos · MdP</h1>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button onClick={irAMiUbicacion} style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #334155", background: "#1e293b", color: "#f8fafc", fontWeight: 600, cursor: "pointer" }}>Cerca mío</button>
+            <button onClick={() => { setModoAgregar((v) => !v); setNuevoPunto(null); }} style={{ padding: "8px 12px", borderRadius: "8px", border: "none", background: modoAgregar ? "#dc2626" : "#2563eb", color: "#fff", fontWeight: 600, cursor: "pointer" }}>{modoAgregar ? "Cancelar" : "+ Agregar lugar"}</button>
+          </div>
+        </div>
+        <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar rampa, aro magnético, LSA, baño adaptado..." style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #334155", background: "#1e293b", color: "#f8fafc", marginBottom: "10px" }} />
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          {CATEGORIAS.map((cat) => (
+            <button key={cat} onClick={() => setCategoriaActiva(cat)} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px", borderRadius: "999px", border: "none", background: categoriaActiva === cat ? (COLORES[cat] || "#0ea5e9") : "#1e293b", color: "#fff", fontWeight: 600, fontSize: "13px", cursor: "pointer" }}>
+              {COLORES[cat] && <span style={{ width: 8, height: 8, borderRadius: "50%", background: categoriaActiva === cat ? "#fff" : COLORES[cat] }} />}
+              {cat === "Sensorial" ? "Sensorial / TEA" : cat}
+            </button>
+          ))}
+        </div>
+        {modoAgregar && <div style={{ marginTop: "8px", padding: "8px 10px", background: "#1e3a8a", borderRadius: "8px", fontSize: "13px" }}>Tocá en el mapa la ubicación exacta del lugar.</div>}
+      </header>
 
-  useEffect(() => {
-    if (mapRef.current || !mapContainerRef.current) return;
-    const map = L.map(mapContainerRef.current).setView([-38.0055, -57.5426], 13);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
-    markersLayerRef.current = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; };
-  }, []);
+      <div ref={mapContainerRef} style={{ flex: 1, width: "100%", zIndex: 1 }} />
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const onClick = (e) => {
-      if (modoAgregar) setNuevoPunto({ lat: e.latlng.lat, lng: e.latlng.lng });
-      else setSeleccionado(null);
-    };
-    map.on("click", onClick);
-    return () => map.off("click", onClick);
-  }, [modoAgregar]);
+      {seleccionado && (
+        <div style={{ position: "fixed", bottom: "16px", left: "50%", transform: "translateX(-50%)", width: "calc(100% - 24px)", maxWidth: "460px", background: "#0f172a", border: "1px solid #334155", borderRadius: "14px", padding: "14px 16px", boxShadow: "0 10px 30px rgba(0,0,0,0.55)", zIndex: 900 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
+            <div>
+              <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: "999px", background: COLORES[seleccionado.categoria] || "#2563eb", color: "#fff", fontSize: "11px", fontWeight: 700, marginBottom: "4px" }}>{seleccionado.categoria}</span>
+              <h2 style={{ margin: "2px 0", fontSize: "16px", color: "#f8fafc" }}>{seleccionado.nombre}</h2>
+              <p style={{ fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>{seleccionado.direccion}</p>
+            </div>
+            <button onClick={() => setSeleccionado(null)} aria-label="Cerrar" style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: "18px", cursor: "pointer" }}>✕</button>
+          </div>
+          {seleccionado.tags && (
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
+              {seleccionado.tags.map((t, i) => (
+                <span key={i} style={{ padding: "3px 8px", borderRadius: "6px", background: "#1e293b", color: "#7dd3fc", fontSize: "11px", fontWeight: 600 }}>{t}</span>
+              ))}
+            </div>
+          )}
+          <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "10px", lineHeight: 1.4 }}>{seleccionado.detalles}</p>
+          <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}`} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", color: "#38bdf8", fontSize: "13px", fontWeight: 700, textDecoration: "none" }}>
+            Cómo llegar a Google Maps →
+          </a>
+        </div>
+      )}
 
-  useEffect(() => {
-    const layer = markersLayerRef.current;
-    if (!layer) return;
-    layer.clearLayers();
-    lugaresFiltrados.forEach((l) => {
-      const esSel = seleccionado?.id === l.id;
-      const marker = L.marker([l.lat, l.lng], { icon: crearPinSVG(l.categoria, esSel) });
-      marker.on("click", (e) => {
-        L.DomEvent.stopPropagation(e);
-        setSeleccionado(l);
-      });
-      marker.addTo(layer);
-    });
-  }, [lugaresFiltrados, seleccionado]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ubicacionUsuario) return;
-    if (userMarkerRef.current) userMarkerRef.current.remove();
-    userMarkerRef.current = L.marker([ubicacionUsuario.lat, ubicacionUsuario.lng], { icon: crearPinUsuario() }).addTo(map);
-    map.setView([ubicacionUsuario.lat, ubicacionUsuario.lng], 15);
-  }, [ubicacionUsuario]);
+      {nuevoPunto && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(2,6,23,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", zIndex: 1000 }}>
+          <form onSubmit={guardarLugar} style={{ width: "100%", maxWidth: "400px", background: "#1e293b", padding: "18px", borderRadius: "12px", display: "flex", flexDirection: "column", gap: "10px" }}>
+            <h2 style={{ margin: 0, fontSize: "17px" }}>Nuevo punto accesible</h2>
+            <input required placeholder="Nombre del lugar" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #334155", background: "#0f172a", color: "#fff" }} />
+            <select value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #334155", background: "#0f172a", color: "#fff" }}>
+              <option value="Auditiva">Auditiva (Aro magnético / LSA)</option>
+              <option value="Motriz">Motriz (Rampa / Baño adaptado)</option>
+              <option value="Visual">Visual (Braille / Podotáctil)</option>
+              <option value="Sensorial">Sensorial / TEA</option>
+            </select>
+            <input placeholder="Dirección aproximada" value={form.direccion} onChange={(e) => setForm({ ...form, direccion: e.target.value })} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #334155", background: "#0f172a", color: "#fff" }} />
+            <input placeholder="Etiquetas (ej: Rampa, Baño adaptado)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #334155", background: "#0f172a", color: "#fff" }} />
+            <textarea rows={3} placeholder="Detalles de accesibilidad..." value={form.detalles} onChange={(e) => setForm({ ...form, detalles: e.target.value })} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #334155", background: "#0f172a", color: "#fff" }} />
+            <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+              <button type="button" onClick={() => setNuevoPunto(null)} style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #475569", background: "transparent", color: "#fff" }}>Cancelar</button>
+              <button type="submit" style={{ padding: "8px 14px", borderRadius: "8px", border: "none", background: "#10b981", color: "#fff", fontWeight: 700 }}>Guardar punto</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
