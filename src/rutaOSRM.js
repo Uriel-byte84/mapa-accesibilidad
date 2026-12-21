@@ -1,5 +1,6 @@
-﻿export async function pedirRutaOSRM(origen, destino) {
-  const url = `https://router.project-osrm.org/route/v1/foot/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=geojson`;
+﻿export async function pedirRutaOSRM(origen, destino, modo = "foot") {
+  const perfil = modo === "driving" ? "driving" : "foot";
+  const url = `https://router.project-osrm.org/route/v1/${perfil}/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=geojson`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("HTTP OSRM");
   const data = await res.json();

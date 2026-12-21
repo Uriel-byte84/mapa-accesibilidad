@@ -28,6 +28,7 @@ export default function App() {
   const [busqueda, setBusqueda] = useState("");
   const [seleccionado, setSeleccionado] = useState(LUGARES_INICIALES[1]);
   const [modoMapa, setModoMapa] = useState("navegar");
+  const [modoViaje, setModoViaje] = useState("foot"); // "foot" | "driving" | "transit"
   const [nuevoPunto, setNuevoPunto] = useState(null);
   const [form, setForm] = useState({ nombre: "", categoria: "Motriz", direccion: "", tags: "", detalles: "" });
   const [origen, setOrigen] = useState(null);
@@ -48,15 +49,17 @@ export default function App() {
   }, []);
 
   const limpiarRuta = () => { routeRef.current?.remove(); routeRef.current = null; setInfoRuta(null); };
-  const dibujarRutaHasta = async (pOrigen, dest) => {
+  const dibujarRutaHasta = async (pOrigen, dest, modo = modoViaje) => {
     const map = mapRef.current; if (!map || !dest) return;
     setCargandoRuta(true); setAviso("");
     try {
-      const r = await pedirRutaOSRM(pOrigen, dest);
+      const perfilOSRM = modo === "foot" ? "foot" : "driving";
+      const r = await pedirRutaOSRM(pOrigen, dest, perfilOSRM);
       limpiarRuta();
-      routeRef.current = L.geoJSON(r.geometry, { style: { color: "#38bdf8", weight: 5, opacity: 0.9 } }).addTo(map);
-      map.fitBounds(routeRef.current.getBounds(), { padding: [50, 150] });
-      setInfoRuta({ destinoId: dest.id, km: r.km, min: r.min });
+      const colorLinea = modo === "foot" ? "#38bdf8" : modo === "driving" ? "#10b981" : "#f59e0b";
+      routeRef.current = L.geoJSON(r.geometry, { style: { color: colorLinea, weight: 5, opacity: 0.9, dashArray: modo === "transit" ? "8 6" : null } }).addTo(map);
+      map.fitBounds(routeRef.current.getBounds(), { padding: [50, 170] });
+      setInfoRuta({ destinoId: dest.id, km: r.km, min: r.min, modo });
     } catch { setAviso("No se pudo calcular la ruta con OSRM."); }
     finally { setCargandoRuta(false); }
   };
@@ -67,20 +70,20 @@ export default function App() {
       else if (modoMapa === "origen") {
         const pt = { lat: e.latlng.lat, lng: e.latlng.lng, manual: true };
         setOrigen(pt); setModoMapa("navegar"); setAviso("");
-        if (seleccionado) dibujarRutaHasta(pt, seleccionado);
+        if (seleccionado) dibujarRutaHasta(pt, seleccionado, modoViaje);
       } else setSeleccionado(null);
     };
     map.on("click", onClick); return () => map.off("click", onClick);
-  }, [modoMapa, seleccionado]);
+  }, [modoMapa, seleccionado, modoViaje]);
 
   useEffect(() => {
     const layer = markersRef.current; if (!layer) return; layer.clearLayers();
     lugaresFiltrados.forEach((l) => {
       const m = L.marker([l.lat, l.lng], { icon: crearPinSVG(l.categoria, seleccionado?.id === l.id) });
-      m.on("click", (e) => { L.DomEvent.stopPropagation(e); setSeleccionado(l); if (origen) dibujarRutaHasta(origen, l); });
+      m.on("click", (e) => { L.DomEvent.stopPropagation(e); setSeleccionado(l); if (origen) dibujarRutaHasta(origen, l, modoViaje); });
       m.addTo(layer);
     });
-  }, [lugaresFiltrados, seleccionado, origen]);
+  }, [lugaresFiltrados, seleccionado, origen, modoViaje]);
 
   useEffect(() => {
     const map = mapRef.current; if (!map || !origen) return;
@@ -88,12 +91,17 @@ export default function App() {
     userRef.current = L.marker([origen.lat, origen.lng], { icon: crearPinOrigen() }).addTo(map);
   }, [origen]);
 
+  const cambiarModoViaje = (nuevoModo) => {
+    setModoViaje(nuevoModo);
+    if (origen && seleccionado) dibujarRutaHasta(origen, seleccionado, nuevoModo);
+  };
+
   const solicitarGPS = (dest = null) => {
     setAviso("");
     if (!navigator.geolocation) { setModoMapa("origen"); setAviso("Sin GPS en este navegador. Toca el mapa para fijar salida."); return; }
     setCargandoRuta(true);
     navigator.geolocation.getCurrentPosition(
-      (p) => { const pos = { lat: p.coords.latitude, lng: p.coords.longitude }; setOrigen(pos); setCargandoRuta(false); dest ? dibujarRutaHasta(pos, dest) : mapRef.current?.setView([pos.lat, pos.lng], 15); },
+      (p) => { const pos = { lat: p.coords.latitude, lng: p.coords.longitude }; setOrigen(pos); setCargandoRuta(false); dest ? dibujarRutaHasta(pos, dest, modoViaje) : mapRef.current?.setView([pos.lat, pos.lng], 15); },
       () => { setCargandoRuta(false); setModoMapa("origen"); setAviso("GPS no disponible en PC. Toca el mapa para fijar salida."); },
       { enableHighAccuracy: true, timeout: 6000 }
     );
@@ -143,10 +151,40 @@ export default function App() {
           </div>
           {seleccionado.tags && <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>{seleccionado.tags.map((t, i) => <span key={i} style={{ padding: "3px 8px", borderRadius: "6px", background: "#1e293b", color: "#7dd3fc", fontSize: "11px", fontWeight: 600 }}>{t}</span>)}</div>}
           <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "10px", lineHeight: 1.4 }}>{seleccionado.detalles}</p>
-          {infoRuta?.destinoId === seleccionado.id && <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px", borderRadius: "8px", background: "#1e293b", marginBottom: "10px", fontSize: "13px", color: "#38bdf8", fontWeight: 600 }}><span>A pie: {infoRuta.km} km (~{infoRuta.min} min)</span><button onClick={limpiarRuta} style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: "12px", cursor: "pointer" }}>Quitar ruta</button></div>}
+
+          <div style={{ display: "flex", gap: "6px", marginBottom: "10px" }}>
+            {[
+              { id: "foot", label: "A pie" },
+              { id: "driving", label: "Auto / Taxi / Remis" },
+              { id: "transit", label: "Colectivo" },
+            ].map((m) => (
+              <button key={m.id} onClick={() => cambiarModoViaje(m.id)} style={{ flex: 1, padding: "6px 8px", borderRadius: "8px", border: "1px solid #334155", background: modoViaje === m.id ? "#0ea5e9" : "#1e293b", color: modoViaje === m.id ? "#0f172a" : "#e2e8f0", fontSize: "12px", fontWeight: 700, cursor: "pointer" }}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {infoRuta?.destinoId === seleccionado.id && (
+            <div style={{ padding: "8px 10px", borderRadius: "8px", background: "#1e293b", marginBottom: "10px", fontSize: "13px", color: "#38bdf8", fontWeight: 600 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>
+                  {infoRuta.modo === "foot" && `A pie: ${infoRuta.km} km (~${infoRuta.min} min)`}
+                  {infoRuta.modo === "driving" && `Auto / Taxi / Remis: ${infoRuta.km} km (~${infoRuta.min} min)`}
+                  {infoRuta.modo === "transit" && `Recorrido vial: ${infoRuta.km} km (ver lineas de colectivo abajo)`}
+                </span>
+                <button onClick={limpiarRuta} style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: "12px", cursor: "pointer" }}>Quitar</button>
+              </div>
+              {infoRuta.modo === "transit" && (
+                <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}&travelmode=transit`} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: "6px", color: "#fbbf24", fontSize: "12px", textDecoration: "underline" }}>
+                  Ver lineas y paradas de colectivo en MdP
+                </a>
+              )}
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-            <button onClick={() => origen ? dibujarRutaHasta(origen, seleccionado) : solicitarGPS(seleccionado)} disabled={cargandoRuta} style={{ padding: "8px 12px", borderRadius: "8px", border: "none", background: "#0ea5e9", color: "#0f172a", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>{cargandoRuta ? "Calculando..." : "Como llegar en este mapa"}</button>
-            <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}`} target="_blank" rel="noopener noreferrer" style={{ color: "#94a3b8", fontSize: "12px", textDecoration: "underline" }}>Abrir en Google Maps</a>
+            <button onClick={() => origen ? dibujarRutaHasta(origen, seleccionado, modoViaje) : solicitarGPS(seleccionado)} disabled={cargandoRuta} style={{ padding: "8px 12px", borderRadius: "8px", border: "none", background: "#0ea5e9", color: "#0f172a", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>{cargandoRuta ? "Calculando..." : "Trazar ruta aqui"}</button>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${seleccionado.lat},${seleccionado.lng}&travelmode=${modoViaje === "foot" ? "walking" : modoViaje === "driving" ? "driving" : "transit"}`} target="_blank" rel="noopener noreferrer" style={{ color: "#94a3b8", fontSize: "12px", textDecoration: "underline" }}>Abrir en Google Maps</a>
           </div>
         </div>
       )}
