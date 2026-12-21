@@ -2,6 +2,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { pedirRutaOSRM } from "./rutaOSRM";
+import { LandingSection } from "./components/LandingSection";
 
 const LUGARES_INICIALES = [
   { id: 1, nombre: "Teatro Auditorium", categoria: "Auditiva", direccion: "Bv. Maritimo 2280", lat: -38.0055, lng: -57.5426, tags: ["Aro magnetico", "LSA"], detalles: "Aro magnetico en sala Piazzolla, LSA y acceso a nivel." },
@@ -35,18 +36,19 @@ export default function App() {
   const [infoRuta, setInfoRuta] = useState(null);
   const [cargandoRuta, setCargandoRuta] = useState(false);
   const [aviso, setAviso] = useState("");
+  const [mostrarLanding, setMostrarLanding] = useState(true);
   const mapContainerRef = useRef(null), mapRef = useRef(null), markersRef = useRef(null), userRef = useRef(null), routeRef = useRef(null);
 
   useEffect(() => { localStorage.setItem("mdp_accesibilidad_v3", JSON.stringify(lugares)); }, [lugares]);
   const lugaresFiltrados = useMemo(() => lugares.filter((l) => (categoriaActiva === "Todas" || l.categoria === categoriaActiva) && `${l.nombre} ${l.direccion} ${l.detalles} ${(l.tags||[]).join(" ")} ${l.categoria}`.toLowerCase().includes(busqueda.trim().toLowerCase())), [lugares, categoriaActiva, busqueda]);
 
   useEffect(() => {
-    if (mapRef.current || !mapContainerRef.current) return;
+    if (mostrarLanding || mapRef.current || !mapContainerRef.current) return;
     const map = L.map(mapContainerRef.current).setView([-38.0055, -57.5426], 13);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
     markersRef.current = L.layerGroup().addTo(map); mapRef.current = map;
     return () => { map.remove(); mapRef.current = null; };
-  }, []);
+  }, [mostrarLanding]);
 
   const limpiarRuta = () => { routeRef.current?.remove(); routeRef.current = null; setInfoRuta(null); };
   const dibujarRutaHasta = async (pOrigen, dest, modo = modoViaje) => {
@@ -114,11 +116,13 @@ export default function App() {
     setLugares((p) => [c, ...p]); setSeleccionado(c); setForm({ nombre: "", categoria: "Motriz", direccion: "", tags: "", detalles: "" }); setNuevoPunto(null); setModoMapa("navegar");
   };
 
+  if (mostrarLanding) return <LandingSection onEnterMap={() => setMostrarLanding(false)} />;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", width: "100vw", height: "100dvh", background: "#0f172a", color: "#f8fafc", position: "relative" }}>
       <header style={{ padding: "12px 16px", background: "#0f172a", borderBottom: "1px solid #1e293b", zIndex: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
-          <h1 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>Accesibilidad para Todos - MdP</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}><h1 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>Accesibilidad para Todos - MdP</h1><button type="button" onClick={() => setMostrarLanding(true)} style={{ padding: "5px 10px", borderRadius: "8px", border: "1px solid #334155", background: "#1e293b", color: "#7dd3fc", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>Info</button></div>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button onClick={() => solicitarGPS(null)} style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #334155", background: "#1e293b", color: "#f8fafc", fontWeight: 600, cursor: "pointer" }}>Cerca mio</button>
             <button onClick={() => { setModoMapa((m) => m === "origen" ? "navegar" : "origen"); setAviso(""); }} style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #334155", background: modoMapa === "origen" ? "#0284c7" : "#1e293b", color: "#f8fafc", fontWeight: 600, cursor: "pointer" }}>{modoMapa === "origen" ? "Toca tu salida..." : "Fijar salida"}</button>
@@ -204,3 +208,5 @@ export default function App() {
     </div>
   );
 }
+
+
